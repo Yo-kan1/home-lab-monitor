@@ -1,5 +1,9 @@
 # サンプル設定。ホスト名はすべて架空のもの。
 # config.yaml にコピーして、自分の環境に合わせて書き換える（config.yaml は .gitignore 済み）。
+
+# TLS 証明書の残り日数がこの値を下回ったら警告する（省略時は 14）。
+tls_warn_days: 14
+
 targets:
   - name: raspberry-pi
     url: http://pi.local:8080/health

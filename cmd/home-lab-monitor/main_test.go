@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"io"
+	"log"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -85,9 +87,15 @@ func TestRunMonitorsUntilCanceled(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
+	// httptest の証明書は自己署名で、期限は 2084 年。しきい値を大きくして warning にする。
+	tlsSrv := httptest.NewUnstartedServer(http.NotFoundHandler())
+	tlsSrv.Config.ErrorLog = log.New(io.Discard, "", 0)
+	tlsSrv.StartTLS()
+	defer tlsSrv.Close()
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	// once は間隔が長いので、起動直後に確認しなければログに現れない。
-	body := "targets:\n" +
+	body := "tls_warn_days: 100000\ntargets:\n" +
+		"  - {name: tls, url: \"" + tlsSrv.URL + "/?token=dummy-secret\", interval: 1h}\n" +
 		"  - {name: once, url: \"" + srv.URL + "\", interval: 1h}\n" +
 		"  - {name: web, url: \"" + srv.URL + "/?token=dummy-secret\", interval: 500ms}\n"
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
@@ -112,6 +120,7 @@ func TestRunMonitorsUntilCanceled(t *testing.T) {
 	}
 	waitFor(`name="once" unknown → up status=200`)
 	waitFor(`name="web" unknown → up status=200`)
+	waitFor(`証明書の状態変化: name="tls" unknown → warning days_left=`)
 	failing.Store(true)
 	waitFor(`name="web" up → down status=500`)
 	failing.Store(false)
@@ -128,5 +137,8 @@ func TestRunMonitorsUntilCanceled(t *testing.T) {
 	}
 	if s := out.String(); !strings.Contains(s, "監視を終了しました") || strings.Contains(s, "dummy-secret") {
 		t.Errorf("終了のログがないか、トークンが含まれています:\n%s", s)
+	}
+	if s := out.String(); strings.Contains(s, `証明書の状態変化: name="web"`) {
+		t.Errorf("HTTP の対象で証明書を確認しています:\n%s", s)
 	}
 }

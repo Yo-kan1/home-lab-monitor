@@ -15,9 +15,13 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// defaultTLSWarnDays は tls_warn_days を省略したときの値。
+const defaultTLSWarnDays = 14
+
 // Config は検証済みの設定。
 type Config struct {
-	Targets []Target
+	Targets     []Target
+	TLSWarnDays int // 証明書の残り日数がこれを下回ったら警告する
 }
 
 // Target は監視対象 1 件。
@@ -109,10 +113,11 @@ func (p *parser) addf(format string, args ...any) {
 }
 
 func (p *parser) config(root *yaml.Node) *Config {
-	fields, ok := p.mapping("設定全体", root, "targets")
+	fields, ok := p.mapping("設定全体", root, "targets", "tls_warn_days")
 	if !ok {
 		return nil
 	}
+	cfg := &Config{TLSWarnDays: p.tlsWarnDays(fields["tls_warn_days"])}
 	list := fields["targets"]
 	if isNull(list) {
 		p.addf("targets: 必須です")
@@ -127,12 +132,24 @@ func (p *parser) config(root *yaml.Node) *Config {
 		return nil
 	}
 
-	cfg := &Config{}
 	firstByName := map[string]int{}
 	for i, n := range list.Content {
 		cfg.Targets = append(cfg.Targets, p.target(i+1, n, firstByName))
 	}
 	return cfg
+}
+
+// tlsWarnDays は、項目そのものがなければ既定値を返す。
+// 値だけが空のときは書き忘れの可能性があるため、既定値にせずエラーにする。
+func (p *parser) tlsWarnDays(n *yaml.Node) int {
+	if n == nil {
+		return defaultTLSWarnDays
+	}
+	days, err := strconv.Atoi(n.Value) // リストなどの Value は空なので、ここでエラーになる。
+	if err != nil || days < 0 {
+		p.addf("tls_warn_days: 0 以上の整数（日数）で書いてください（%d 行目、例: 14）", n.Line)
+	}
+	return days
 }
 
 // target は num 番目（1 始まり）の監視対象を読む。

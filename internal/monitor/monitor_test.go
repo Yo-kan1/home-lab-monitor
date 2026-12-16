@@ -37,7 +37,7 @@ func hang(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }
 // checkURL は rawURL を 1 回確認した結果を返す。
 func checkURL(t *testing.T, rawURL string, interval time.Duration) Result {
 	t.Helper()
-	m := New([]config.Target{newTarget(t, "test", rawURL, interval)}, nil)
+	m := New([]config.Target{newTarget(t, "test", rawURL, interval)}, Options{})
 	m.checkOnce(context.Background(), m.targets[0])
 	s := m.Snapshots()[0]
 	if len(s.History) != 1 {
@@ -137,7 +137,7 @@ func TestStatusChange(t *testing.T) {
 	srv := newServer(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(int(code.Load())) })
 
 	var changes []Change
-	m := New([]config.Target{newTarget(t, "nas", srv.URL, time.Minute)}, func(c Change) { changes = append(changes, c) })
+	m := New([]config.Target{newTarget(t, "nas", srv.URL, time.Minute)}, Options{OnChange: func(c Change) { changes = append(changes, c) }})
 	if s := m.Snapshots()[0]; s.Status != StatusUnknown || len(s.History) != 0 {
 		t.Errorf("確認前 = %+v, want unknown で履歴なし", s)
 	}
@@ -176,7 +176,7 @@ func TestStatusChange(t *testing.T) {
 }
 
 func TestHistoryKeepsLatest(t *testing.T) {
-	m := New([]config.Target{newTarget(t, "nas", "http://nas.invalid/", time.Minute)}, nil)
+	m := New([]config.Target{newTarget(t, "nas", "http://nas.invalid/", time.Minute)}, Options{})
 	// リングバッファが 2 周しても順序が保たれることまで見る。
 	const total = HistoryLimit*2 + 5
 	for i := 1; i <= total; i++ {
@@ -202,7 +202,7 @@ func TestSlowTargetDoesNotBlockOthers(t *testing.T) {
 	m := New([]config.Target{
 		newTarget(t, "slow", slow.URL, time.Hour),
 		newTarget(t, "fast", fast.URL, 10*time.Millisecond),
-	}, func(c Change) { changes <- c })
+	}, Options{OnChange: func(c Change) { changes <- c }})
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	done := make(chan struct{})

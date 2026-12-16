@@ -1,8 +1,9 @@
-// Package monitor は監視対象へ定期的に HTTP リクエストを送り、状態と直近の履歴を保持する。
+// Package monitor は監視対象の死活と TLS 証明書の期限を定期的に確認し、状態と直近の履歴を保持する。
 package monitor
 
 import (
 	"context"
+	"crypto/x509"
 	"net/http"
 	"sync"
 	"time"
@@ -48,31 +49,46 @@ type Change struct {
 type Snapshot struct {
 	Target  config.Target
 	Status  Status
-	History []Result // 古い順
+	History []Result    // 古い順
+	Cert    *CertResult // 最新の証明書の確認結果。HTTPS でない対象では nil
 }
 
 // Monitor は複数の対象を並行して監視する。
 type Monitor struct {
-	targets  []*target
-	client   *http.Client
-	onChange func(Change)
+	targets []*target
+	client  *http.Client
+	opts    Options
+	roots   *x509.CertPool // 証明書の検証に使う認証局。nil ならシステムのもの
 }
 
-// New は Monitor を作る。onChange は状態が変わるたびに呼ばれる（nil も可）。
-// onChange は対象ごとの goroutine から並行に呼ばれる。時間のかかる処理をすると、
+// Options は Monitor の動作の設定。
+//
+// OnChange と OnCertChange は状態が変わるたびに呼ばれる（nil も可）。
+// 対象ごと、死活と証明書ごとに別の goroutine から並行に呼ばれる。時間のかかる処理をすると、
 // その対象の次の確認が遅れる（ほかの対象には影響しない）。
-func New(targets []config.Target, onChange func(Change)) *Monitor {
+type Options struct {
+	TLSWarnDays  int // 証明書の残り日数がこれを下回ったら warning とする
+	OnChange     func(Change)
+	OnCertChange func(CertChange)
+}
+
+// New は Monitor を作る。
+func New(targets []config.Target, opts Options) *Monitor {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	// 以前の接続を使い回すと、新しい接続を受け付けなくなった障害に気づけない。
 	transport.DisableKeepAlives = true
 
-	m := &Monitor{client: &http.Client{Transport: transport}, onChange: onChange}
+	m := &Monitor{client: &http.Client{Transport: transport}, opts: opts}
 	for _, t := range targets {
-		m.targets = append(m.targets, &target{
+		mt := &target{
 			Target:  t,
 			timeout: timeoutFor(t.Interval),
 			status:  StatusUnknown,
-		})
+		}
+		if t.URL.Scheme == "https" {
+			mt.cert = &CertResult{Status: CertUnknown}
+		}
+		m.targets = append(m.targets, mt)
 	}
 	return m
 }
@@ -87,6 +103,13 @@ func (m *Monitor) Run(ctx context.Context) {
 			defer wg.Done()
 			m.watch(ctx, t)
 		}()
+		if t.URL.Scheme == "https" {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				m.watchCert(ctx, t)
+			}()
+		}
 	}
 	wg.Wait()
 }
@@ -120,9 +143,32 @@ func (m *Monitor) checkOnce(ctx context.Context, t *target) {
 		return // 終了処理による中断を、対象のダウンとして記録しない。
 	}
 	from := t.record(r)
-	if from != r.Status && m.onChange != nil {
-		m.onChange(Change{Target: t.Target, From: from, To: r.Status, Result: r})
+	if from != r.Status && m.opts.OnChange != nil {
+		m.opts.OnChange(Change{Target: t.Target, From: from, To: r.Status, Result: r})
 	}
+}
+
+func (m *Monitor) watchCert(ctx context.Context, t *target) {
+	for ctx.Err() == nil {
+		r := m.checkCertOnce(ctx, t)
+		select {
+		case <-ctx.Done():
+		case <-time.After(certDelay(t.Interval, r)):
+		}
+	}
+}
+
+// checkCertOnce は証明書を 1 回確認して記録し、状態が変わっていれば知らせる。
+func (m *Monitor) checkCertOnce(ctx context.Context, t *target) CertResult {
+	r := probeCert(ctx, t.URL, t.timeout, m.roots, m.opts.TLSWarnDays)
+	if ctx.Err() != nil {
+		return r // 終了処理による中断を、証明書のエラーとして記録しない。
+	}
+	from := t.recordCert(r)
+	if from != r.Status && m.opts.OnCertChange != nil {
+		m.opts.OnCertChange(CertChange{Target: t.Target, From: from, To: r.Status, Result: r})
+	}
+	return r
 }
 
 // timeoutFor は確認が次の回に重ならないよう、間隔より短いタイムアウトを返す。
@@ -138,6 +184,7 @@ type target struct {
 	mu      sync.Mutex
 	status  Status
 	history history
+	cert    *CertResult // HTTPS でない対象では nil
 }
 
 // record は結果を履歴に加えて状態を更新し、更新前の状態を返す。
@@ -150,10 +197,24 @@ func (t *target) record(r Result) Status {
 	return from
 }
 
+// recordCert は証明書の結果を最新のものに置き換え、更新前の状態を返す。
+func (t *target) recordCert(r CertResult) CertStatus {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	from := t.cert.Status
+	t.cert = &r
+	return from
+}
+
 func (t *target) snapshot() Snapshot {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	return Snapshot{Target: t.Target, Status: t.status, History: t.history.list()}
+	s := Snapshot{Target: t.Target, Status: t.status, History: t.history.list()}
+	if t.cert != nil {
+		c := *t.cert
+		s.Cert = &c
+	}
+	return s
 }
 
 // history は直近 HistoryLimit 件を持つリングバッファ。
