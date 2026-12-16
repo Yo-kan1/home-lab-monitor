@@ -1,0 +1,14 @@
+# サンプル設定。ホスト名はすべて架空のもの。
+# config.yaml にコピーして、自分の環境に合わせて書き換える（config.yaml は .gitignore 済み）。
+targets:
+  - name: raspberry-pi
+    url: http://pi.local:8080/health
+    interval: 30s
+
+  - name: nas
+    url: https://nas.local:5001/
+    interval: 1m
+
+  - name: blog
+    url: https://blog.example.com/
+    interval: 5m

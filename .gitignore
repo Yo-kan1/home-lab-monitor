@@ -1,0 +1,10 @@
+# 実際の設定ファイル（実ホスト名などを含むためコミットしない）
+/config.yaml
+/config.yml
+/config.*.yaml
+/config.*.yml
+!/config.example.yaml
+
+# ビルド成果物（cmd/home-lab-monitor を巻き込まないよう先頭の / が必要）
+/home-lab-monitor
+/home-lab-monitor.exe
