@@ -147,3 +147,28 @@ func TestLoadMissingFile(t *testing.T) {
 		t.Errorf("err = %v, want 見つからない旨のエラー", err)
 	}
 }
+
+func TestRedactedURL(t *testing.T) {
+	tests := []struct{ name, url, want string }{
+		{"秘密なし", "https://nas.local:5001/health", "https://nas.local:5001/health"},
+		{"パスワード", "https://user:dummy@nas.local/", "https://xxxxx@nas.local/"},
+		{"ユーザー名だけのトークン", "https://dummy@nas.local/", "https://xxxxx@nas.local/"},
+		{"クエリ", "https://nas.local/health?token=dummy&v=1", "https://nas.local/health?xxxxx"},
+		{"名前のないクエリ", "https://nas.local/?dummy", "https://nas.local/?xxxxx"},
+		{"フラグメント", "https://nas.local/#dum%2Fmy", "https://nas.local/#xxxxx"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			u, err := parseURL(tt.url)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := (Target{URL: u}).RedactedURL(); got != tt.want {
+				t.Errorf("RedactedURL() = %q, want %q", got, tt.want)
+			}
+			if u.String() != tt.url {
+				t.Errorf("元の URL が変わっています: %q", u)
+			}
+		})
+	}
+}
