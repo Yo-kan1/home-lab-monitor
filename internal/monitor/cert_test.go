@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
+	"crypto/x509/pkix"
 	"io"
 	"log"
 	"math/big"
@@ -111,6 +112,64 @@ func TestCertStatus(t *testing.T) {
 				t.Errorf("Error = %q, want エラーあり = %t", c.Error, tt.wantError)
 			}
 		})
+	}
+}
+
+// newChain はルート → 中間 → サーバー証明書の 3 段を作り、ルートと、
+// サーバーが提示する証明書（サーバー証明書と中間証明書。ルートは含まない）を返す。
+func newChain(t *testing.T, ip string, validFor time.Duration) (*x509.Certificate, *tls.Certificate) {
+	t.Helper()
+	// issue は parent の鍵で tmpl に署名する。parent が nil なら自己署名にする。
+	issue := func(tmpl, parent *x509.Certificate, parentKey *ecdsa.PrivateKey) (*x509.Certificate, *ecdsa.PrivateKey) {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if parent == nil {
+			parent, parentKey = tmpl, key
+		}
+		tmpl.NotBefore = time.Now().Add(-time.Hour)
+		tmpl.NotAfter = time.Now().Add(validFor)
+		der, err := x509.CreateCertificate(rand.Reader, tmpl, parent, &key.PublicKey, parentKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		cert, err := x509.ParseCertificate(der)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cert, key
+	}
+	newCA := func(serial int64, name string) *x509.Certificate {
+		return &x509.Certificate{
+			SerialNumber:          big.NewInt(serial),
+			Subject:               pkix.Name{CommonName: name},
+			KeyUsage:              x509.KeyUsageCertSign,
+			BasicConstraintsValid: true,
+			IsCA:                  true,
+		}
+	}
+	root, rootKey := issue(newCA(1, "test root"), nil, nil)
+	inter, interKey := issue(newCA(2, "test intermediate"), root, rootKey)
+	leaf, leafKey := issue(&x509.Certificate{
+		SerialNumber: big.NewInt(3),
+		Subject:      pkix.Name{CommonName: "test server"},
+		IPAddresses:  []net.IP{net.ParseIP(ip)},
+	}, inter, interKey)
+	return root, &tls.Certificate{Certificate: [][]byte{leaf.Raw, inter.Raw}, PrivateKey: leafKey, Leaf: leaf}
+}
+
+// サーバーが送る中間証明書を使って、信頼済みのルートまでたどれること。
+func TestCertIntermediate(t *testing.T) {
+	root, cert := newChain(t, "127.0.0.1", 60*day+time.Hour)
+	srv := newTLSServer(t, func() *tls.Certificate { return cert })
+	m := New([]config.Target{newTarget(t, "nas", srv.URL, time.Minute)}, Options{TLSWarnDays: 14})
+	m.roots = x509.NewCertPool()
+	m.roots.AddCert(root)
+
+	m.checkCertOnce(context.Background(), m.targets[0])
+	if c := m.Snapshots()[0].Cert; c.Status != CertOK || c.Error != "" {
+		t.Errorf("結果 = %+v, want ok でエラーなし", c)
 	}
 }
 
