@@ -40,19 +40,43 @@ targets:
 	}
 }
 
+func TestParseTLSWarnDays(t *testing.T) {
+	const targets = "targets:\n  - {name: nas, url: \"https://nas.local/\", interval: 30s}\n"
+	tests := []struct {
+		name, yaml string
+		want       int
+	}{
+		{"省略すると既定値", "", 14},
+		{"指定した値", "tls_warn_days: 30\n", 30},
+		{"0 で期限前の警告なし", "tls_warn_days: 0\n", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Parse(strings.NewReader(tt.yaml + targets))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.TLSWarnDays != tt.want {
+				t.Errorf("TLSWarnDays = %d, want %d", cfg.TLSWarnDays, tt.want)
+			}
+		})
+	}
+}
+
 func TestParseInvalid(t *testing.T) {
 	// target は、指定した 3 行だけを持つ対象 1 件の設定を作る。
 	target := func(name, url, interval string) string {
 		return "targets:\n  - " + name + "\n    " + url + "\n    " + interval + "\n"
 	}
 	const (
-		okName     = "name: nas"
-		okURL      = "url: https://nas.local/"
-		okInterval = "interval: 30s"
-		label      = `1 番目の対象 "nas"（2 行目）: `
-		badFormat  = " は間隔として解釈できません（単位を付けて 30s、1m のように書いてください）"
-		badScheme  = label + "url: http:// または https:// で始まる URL にしてください"
-		badURL     = label + "url: URL として解釈できません（例: https://nas.local:5001/）"
+		okName      = "name: nas"
+		okURL       = "url: https://nas.local/"
+		okInterval  = "interval: 30s"
+		label       = `1 番目の対象 "nas"（2 行目）: `
+		badFormat   = " は間隔として解釈できません（単位を付けて 30s、1m のように書いてください）"
+		badScheme   = label + "url: http:// または https:// で始まる URL にしてください"
+		badWarnDays = "tls_warn_days: 0 以上の整数（日数）で書いてください（1 行目、例: 14）"
+		badURL      = label + "url: URL として解釈できません（例: https://nas.local:5001/）"
 	)
 
 	tests := []struct {
@@ -82,6 +106,13 @@ func TestParseInvalid(t *testing.T) {
 		{"interval が文字列", target(okName, okURL, "interval: often"), []string{label + `interval: "often"` + badFormat}},
 		{"interval がゼロ", target(okName, okURL, "interval: 0s"), []string{label + `interval: "0s" は使えません。0 より大きい間隔にしてください`}},
 		{"interval が負", target(okName, okURL, "interval: -5s"), []string{label + `interval: "-5s" は使えません。0 より大きい間隔にしてください`}},
+
+		{"tls_warn_days が負", "tls_warn_days: -1\n" + target(okName, okURL, okInterval), []string{badWarnDays}},
+		{"tls_warn_days が小数", "tls_warn_days: 1.5\n" + target(okName, okURL, okInterval), []string{badWarnDays}},
+		{"tls_warn_days に単位", "tls_warn_days: 14d\n" + target(okName, okURL, okInterval), []string{badWarnDays}},
+		{"tls_warn_days の値なし", "tls_warn_days:\n" + target(okName, okURL, okInterval), []string{badWarnDays}},
+		{"tls_warn_days がリスト", "tls_warn_days: [14]\n" + target(okName, okURL, okInterval), []string{badWarnDays}},
+		{"tls_warn_days と targets の誤りを両方集める", "tls_warn_days: -1", []string{badWarnDays, "targets: 必須です"}},
 
 		{"項目名の打ち間違い", target(okName, okURL, "intervall: 30s"), []string{
 			label + `"intervall" は不明な項目です（4 行目、使える項目: name, url, interval）`,

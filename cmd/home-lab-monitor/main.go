@@ -1,4 +1,4 @@
-// home-lab-monitor は自宅サーバーの死活を見張る監視ツール。
+// home-lab-monitor は自宅サーバーの死活と証明書の期限を見張る監視ツール。
 package main
 
 import (
@@ -60,7 +60,11 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 	}
 
 	logger.Print("監視を開始します（Ctrl-C で終了）")
-	monitor.New(cfg.Targets, func(c monitor.Change) { logChange(logger, c) }).Run(ctx)
+	monitor.New(cfg.Targets, monitor.Options{
+		TLSWarnDays:  cfg.TLSWarnDays,
+		OnChange:     func(c monitor.Change) { logChange(logger, c) },
+		OnCertChange: func(c monitor.CertChange) { logCertChange(logger, c) },
+	}).Run(ctx)
 	logger.Print("監視を終了しました")
 	return 0
 }
@@ -72,4 +76,15 @@ func logChange(logger *log.Logger, c monitor.Change) {
 	}
 	logger.Printf("状態変化: name=%q %s → %s %s time=%s",
 		c.Target.Name, c.From, c.To, detail, c.Result.Latency.Round(time.Millisecond))
+}
+
+func logCertChange(logger *log.Logger, c monitor.CertChange) {
+	var detail string
+	if !c.Result.NotAfter.IsZero() {
+		detail = fmt.Sprintf(" days_left=%d not_after=%s", c.Result.DaysLeft, c.Result.NotAfter.UTC().Format(time.RFC3339))
+	}
+	if c.Result.Error != "" {
+		detail += fmt.Sprintf(" error=%q", c.Result.Error)
+	}
+	logger.Printf("証明書の状態変化: name=%q %s → %s%s", c.Target.Name, c.From, c.To, detail)
 }
