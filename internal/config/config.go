@@ -27,6 +27,23 @@ type Target struct {
 	Interval time.Duration
 }
 
+// RedactedURL はログに出せる形の URL を返す。
+// 認証情報・クエリ・フラグメントは、どの部分が秘密か決められないため丸ごと伏せる。
+func (t Target) RedactedURL() string {
+	const mask = "xxxxx"
+	u := *t.URL
+	if u.User != nil {
+		u.User = url.User(mask)
+	}
+	if u.RawQuery != "" {
+		u.RawQuery = mask
+	}
+	if u.Fragment != "" {
+		u.Fragment, u.RawFragment = mask, ""
+	}
+	return u.String()
+}
+
 // ValidationError は設定ファイルで見つかった問題をまとめて持つ。
 type ValidationError struct {
 	Problems []string

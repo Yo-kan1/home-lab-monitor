@@ -2,22 +2,31 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"log"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 
 	"github.com/Yo-kan1/home-lab-monitor/internal/config"
+	"github.com/Yo-kan1/home-lab-monitor/internal/monitor"
 )
 
 func main() {
-	os.Exit(run(os.Args[1:], os.Stderr))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := run(ctx, os.Args[1:], os.Stderr)
+	stop()
+	os.Exit(code)
 }
 
-// run は終了コードを返す（0: 成功、1: 設定の誤り、2: 引数の誤り）。
-func run(args []string, stderr io.Writer) int {
+// run は ctx が取り消されるまで監視を続ける。
+// 戻り値は終了コード（0: 成功、1: 設定の誤り、2: 引数の誤り）。
+func run(ctx context.Context, args []string, stderr io.Writer) int {
 	fs := flag.NewFlagSet("home-lab-monitor", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	configPath := fs.String("config", "config.yaml", "設定ファイルの`パス`")
@@ -47,10 +56,20 @@ func run(args []string, stderr io.Writer) int {
 
 	logger.Printf("設定を読み込みました: %s（監視対象 %d 件）", *configPath, len(cfg.Targets))
 	for _, t := range cfg.Targets {
-		// Redacted は URL に埋め込まれたパスワードを伏せる。
-		logger.Printf("監視対象: name=%q url=%s interval=%s", t.Name, t.URL.Redacted(), t.Interval)
+		logger.Printf("監視対象: name=%q url=%s interval=%s", t.Name, t.RedactedURL(), t.Interval)
 	}
-	// TODO(#2): ここで監視ループを開始する。
-	logger.Print("監視ループは未実装のため終了します")
+
+	logger.Print("監視を開始します（Ctrl-C で終了）")
+	monitor.New(cfg.Targets, func(c monitor.Change) { logChange(logger, c) }).Run(ctx)
+	logger.Print("監視を終了しました")
 	return 0
+}
+
+func logChange(logger *log.Logger, c monitor.Change) {
+	detail := fmt.Sprintf("status=%d", c.Result.StatusCode)
+	if c.Result.Error != "" {
+		detail = fmt.Sprintf("error=%q", c.Result.Error)
+	}
+	logger.Printf("状態変化: name=%q %s → %s %s time=%s",
+		c.Target.Name, c.From, c.To, detail, c.Result.Latency.Round(time.Millisecond))
 }
