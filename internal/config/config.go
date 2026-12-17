@@ -23,16 +23,26 @@ const defaultTLSWarnDays = 14
 // ダッシュボードには認証がないため、明示されないかぎり外部へ公開しない。
 const defaultDashboardListen = "127.0.0.1:8080"
 
+// defaultWebhookTimeout は webhook.timeout を省略したときの値。
+const defaultWebhookTimeout = 5 * time.Second
+
 // Config は検証済みの設定。
 type Config struct {
 	Targets     []Target
 	TLSWarnDays int // 証明書の残り日数がこれを下回ったら警告する
 	Dashboard   Dashboard
+	Webhook     Webhook
 }
 
 // Dashboard はダッシュボードの設定。
 type Dashboard struct {
 	Listen string // 待ち受ける「アドレス:ポート」
+}
+
+// Webhook は通知の送信先の設定。URL は秘密を含みうるため、どの部分もログに出さないこと。
+type Webhook struct {
+	URL     *url.URL      // nil なら通知しない
+	Timeout time.Duration // 送信 1 回にかける時間の上限
 }
 
 // Target は監視対象 1 件。
@@ -124,13 +134,14 @@ func (p *parser) addf(format string, args ...any) {
 }
 
 func (p *parser) config(root *yaml.Node) *Config {
-	fields, ok := p.mapping("設定全体", root, "targets", "tls_warn_days", "dashboard")
+	fields, ok := p.mapping("設定全体", root, "targets", "tls_warn_days", "dashboard", "webhook")
 	if !ok {
 		return nil
 	}
 	cfg := &Config{
 		TLSWarnDays: p.tlsWarnDays(fields["tls_warn_days"]),
 		Dashboard:   p.dashboard(fields["dashboard"]),
+		Webhook:     p.webhook(fields["webhook"]),
 	}
 	list := fields["targets"]
 	if isNull(list) {
@@ -186,6 +197,37 @@ func (p *parser) dashboard(n *yaml.Node) Dashboard {
 		p.addf("dashboard: listen: 「アドレス:ポート」の形で書いてください（%d 行目、例: %s）", listen.Line, defaultDashboardListen)
 	}
 	return d
+}
+
+// webhook は、url がないか空なら通知なしとする。エラーに url の値は載せない。
+func (p *parser) webhook(n *yaml.Node) Webhook {
+	w := Webhook{Timeout: defaultWebhookTimeout}
+	if n == nil {
+		return w
+	}
+	fields, ok := p.mapping("webhook", n, "url", "timeout")
+	if !ok {
+		return w
+	}
+	if u := fields["url"]; u != nil {
+		if s := strings.TrimSpace(u.Value); u.Kind != yaml.ScalarNode {
+			p.addf("webhook: url: リストなどではなく 1 つの値で書いてください（%d 行目）", u.Line)
+		} else if s != "" && !isNull(u) {
+			parsed, err := parseURL(s)
+			if err != nil {
+				p.addf("webhook: url: %v（%d 行目）", err, u.Line)
+			}
+			w.URL = parsed
+		}
+	}
+	if t := fields["timeout"]; t != nil {
+		d, err := time.ParseDuration(t.Value) // リストなどの Value は空なので、ここでエラーになる。
+		if err != nil || d <= 0 {
+			p.addf("webhook: timeout: 0 より大きい時間を、単位を付けて書いてください（%d 行目、例: 5s）", t.Line)
+		}
+		w.Timeout = d
+	}
+	return w
 }
 
 // target は num 番目（1 始まり）の監視対象を読む。

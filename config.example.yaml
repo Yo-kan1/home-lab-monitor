@@ -10,6 +10,12 @@ tls_warn_days: 14
 dashboard:
   listen: 127.0.0.1:8080
 
+# ダウン・復旧・証明書の期限の警告を JSON で送る先。空か省略なら通知しない。
+# URL を知っていれば誰でも送れるサービスが多いので、実際の URL は config.yaml にだけ書き、コミットしない。
+webhook:
+  url: ""  # 例: https://hooks.example.com/home-lab
+  timeout: 5s  # 送信 1 回にかける時間の上限（省略時は 5s）
+
 targets:
   - name: raspberry-pi
     url: http://pi.local:8080/health

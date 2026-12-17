@@ -63,13 +63,16 @@ type Monitor struct {
 
 // Options は Monitor の動作の設定。
 //
-// OnChange と OnCertChange は状態が変わるたびに呼ばれる（nil も可）。
+// OnChange と OnCertChange は状態が変わるたびに、OnCertChecked は証明書を確認するたびに呼ばれる（nil も可）。
 // 対象ごと、死活と証明書ごとに別の goroutine から並行に呼ばれる。時間のかかる処理をすると、
 // その対象の次の確認が遅れる（ほかの対象には影響しない）。
 type Options struct {
 	TLSWarnDays  int // 証明書の残り日数がこれを下回ったら warning とする
 	OnChange     func(Change)
 	OnCertChange func(CertChange)
+
+	// CertError のまま理由や期限だけが変わることもあり、それは OnCertChange では分からない。
+	OnCertChecked func(config.Target, CertResult)
 }
 
 // New は Monitor を作る。
@@ -167,6 +170,9 @@ func (m *Monitor) checkCertOnce(ctx context.Context, t *target) CertResult {
 	from := t.recordCert(r)
 	if from != r.Status && m.opts.OnCertChange != nil {
 		m.opts.OnCertChange(CertChange{Target: t.Target, From: from, To: r.Status, Result: r})
+	}
+	if m.opts.OnCertChecked != nil {
+		m.opts.OnCertChecked(t.Target, r)
 	}
 	return r
 }
