@@ -1,0 +1,112 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="refresh" content="{{.RefreshSeconds}}">
+<title>{{.Summary.Label}} - home-lab-monitor</title>
+<style>
+:root {
+  --page: #f4f4f4; --surface: #ffffff; --text: #191919; --muted: #666666; --line: #dddddd;
+  --good: #0aac23; --warning: #fbb315; --critical: #dc3c3d; --unknown: #8a8a8a;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --page: #0f0f0f; --surface: #191919; --text: #efefef; --muted: #9c9c9c; --line: #383838; }
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0 auto; padding: 16px 12px; max-width: 1100px;
+  background: var(--page); color: var(--text);
+  font: 15px/1.5 system-ui, sans-serif;
+  overflow-wrap: anywhere; /* 長い名前やエラーで横スクロールさせない */
+}
+h1, h2, h3, p, ul, ol { margin: 0; padding: 0; font-size: inherit; }
+ul, ol { list-style: none; }
+h1 { font-size: 16px; }
+h2 { font-size: 18px; min-width: 0; }
+h3 { color: var(--muted); font-size: 13px; font-weight: normal; }
+.muted { color: var(--muted); font-size: 13px; }
+
+.good { --state: var(--good); }
+.warning { --state: var(--warning); }
+.critical { --state: var(--critical); }
+.unknown { --state: var(--unknown); }
+
+.badge { display: inline-flex; align-items: center; gap: 6px; font-weight: bold; }
+.badge::before { content: ""; flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--state); }
+.summary { font-size: 24px; }
+
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 12px; margin-top: 16px; }
+.card {
+  display: grid; gap: 12px; align-content: start; min-width: 0; padding: 14px;
+  background: var(--surface); border: 1px solid var(--line); border-top: 4px solid var(--state); border-radius: 8px;
+}
+.head { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
+.head .badge { flex: none; font-size: 18px; }
+.line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 12px; }
+
+.strip { display: grid; grid-template-columns: repeat(20, minmax(0, 1fr)); gap: 2px; }
+.strip li { border-bottom: 4px solid var(--state); text-align: center; font-size: 11px; line-height: 18px; }
+.recent li { padding: 4px 0; border-top: 1px solid var(--line); font-size: 13px; font-variant-numeric: tabular-nums; }
+</style>
+</head>
+<body>
+<header>
+  <h1>home-lab-monitor</h1>
+  <p class="badge summary {{.Summary.Class}}">{{.Summary.Label}}</p>
+  <p class="muted">表示時刻 {{.UpdatedAt}}（{{.RefreshSeconds}} 秒ごとに自動更新）</p>
+</header>
+<main class="cards">
+{{- range .Cards}}
+<article class="card {{.Status.Class}}">
+  <div>
+    <div class="head">
+      <h2>{{.Name}}</h2>
+      <span class="badge {{.Status.Class}}">{{.Status.Label}}</span>
+    </div>
+    <p class="muted">{{.Origin}}</p>
+    <p class="muted">{{if .CheckedAt}}最終確認 {{.CheckedAt}}{{else}}まだ確認が終わっていません{{end}}</p>
+  </div>
+  <section>
+    <h3>証明書</h3>
+    {{- with .Cert}}
+    <p class="line">
+      <span class="badge {{.Status.Class}}">{{.Status.Label}}</span>
+      {{- if .Days}}
+      <strong>{{.Days}}</strong>
+      {{- end}}
+      {{- if .Expires}}
+      <span class="muted">期限 {{.Expires}}</span>
+      {{- end}}
+    </p>
+    {{- if .Reason}}
+    <p class="muted">{{.Reason}}</p>
+    {{- end}}
+    {{- else}}
+    <p class="muted">対象外（HTTP）</p>
+    {{- end}}
+  </section>
+  {{- if .Strip}}
+  <section>
+    <h3>直近 {{len .Strip}} 件（右が最新、○ OK / × DOWN）</h3>
+    <ol class="strip">
+      {{- range .Strip}}
+      <li class="{{.Status.Class}}" title="{{.At}} {{.Status.Label}} {{.Latency}} {{.Detail}}">{{.Mark}}</li>
+      {{- end}}
+    </ol>
+  </section>
+  <section>
+    <h3>最新 {{len .Recent}} 件の詳細</h3>
+    <ol class="recent">
+      {{- range .Recent}}
+      <li class="line"><span>{{.At}}</span> <strong>{{.Status.Label}}</strong> <span>{{.Latency}}</span> <span class="muted">{{.Detail}}</span></li>
+      {{- end}}
+    </ol>
+  </section>
+  {{- end}}
+</article>
+{{- end}}
+</main>
+</body>
+</html>

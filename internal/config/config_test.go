@@ -63,6 +63,27 @@ func TestParseTLSWarnDays(t *testing.T) {
 	}
 }
 
+func TestParseDashboardListen(t *testing.T) {
+	const targets = "targets:\n  - {name: nas, url: \"https://nas.local/\", interval: 30s}\n"
+	tests := []struct{ name, yaml, want string }{
+		{"dashboard を省略すると既定値", "", "127.0.0.1:8080"},
+		{"listen を省略すると既定値", "dashboard: {}\n", "127.0.0.1:8080"},
+		{"指定した値", "dashboard:\n  listen: 0.0.0.0:9090\n", "0.0.0.0:9090"},
+		{"IPv6", "dashboard:\n  listen: \"[::1]:8080\"\n", "[::1]:8080"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Parse(strings.NewReader(tt.yaml + targets))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Dashboard.Listen != tt.want {
+				t.Errorf("Dashboard.Listen = %q, want %q", cfg.Dashboard.Listen, tt.want)
+			}
+		})
+	}
+}
+
 func TestParseInvalid(t *testing.T) {
 	// target は、指定した 3 行だけを持つ対象 1 件の設定を作る。
 	target := func(name, url, interval string) string {
@@ -76,6 +97,7 @@ func TestParseInvalid(t *testing.T) {
 		badFormat   = " は間隔として解釈できません（単位を付けて 30s、1m のように書いてください）"
 		badScheme   = label + "url: http:// または https:// で始まる URL にしてください"
 		badWarnDays = "tls_warn_days: 0 以上の整数（日数）で書いてください（1 行目、例: 14）"
+		badListen   = "dashboard: listen: 「アドレス:ポート」の形で書いてください（1 行目、例: 127.0.0.1:8080）"
 		badURL      = label + "url: URL として解釈できません（例: https://nas.local:5001/）"
 	)
 
@@ -113,6 +135,14 @@ func TestParseInvalid(t *testing.T) {
 		{"tls_warn_days の値なし", "tls_warn_days:\n" + target(okName, okURL, okInterval), []string{badWarnDays}},
 		{"tls_warn_days がリスト", "tls_warn_days: [14]\n" + target(okName, okURL, okInterval), []string{badWarnDays}},
 		{"tls_warn_days と targets の誤りを両方集める", "tls_warn_days: -1", []string{badWarnDays, "targets: 必須です"}},
+
+		{"listen のアドレスなし", "dashboard: {listen: 8080}\n" + target(okName, okURL, okInterval), []string{badListen}},
+		{"listen のポート範囲外", "dashboard: {listen: \"127.0.0.1:70000\"}\n" + target(okName, okURL, okInterval), []string{badListen}},
+		{"listen の値なし", "dashboard: {listen: }\n" + target(okName, okURL, okInterval), []string{badListen}},
+		{"listen がリスト", "dashboard: {listen: [\"127.0.0.1:8080\"]}\n" + target(okName, okURL, okInterval), []string{badListen}},
+		{"dashboard の値なし", "dashboard:\n" + target(okName, okURL, okInterval), []string{
+			"dashboard: 「項目: 値」の形で書いてください（使える項目: listen）",
+		}},
 
 		{"項目名の打ち間違い", target(okName, okURL, "intervall: 30s"), []string{
 			label + `"intervall" は不明な項目です（4 行目、使える項目: name, url, interval）`,
