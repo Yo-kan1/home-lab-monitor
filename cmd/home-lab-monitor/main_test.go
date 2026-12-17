@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,7 +28,19 @@ func TestRun(t *testing.T) {
 		return path
 	}
 	invalid := write("invalid.yaml", "targets:\n  - name: nas\n")
-	secret := write("secret.yaml", "targets:\n  - {name: nas, url: \"https://user:dummy-secret@nas.local/?token=dummy-secret\", interval: 30s}\n")
+	// 実行環境で使用中のポートとぶつからないよう、空いているポートで待ち受ける。
+	sample, err := os.ReadFile(sampleConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	startable := write("sample.yaml", strings.Replace(string(sample), "127.0.0.1:8080", "127.0.0.1:0", 1))
+	used, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer used.Close()
+	inUse := write("in-use.yaml", "dashboard: {listen: \""+used.Addr().String()+"\"}\ntargets:\n  - {name: nas, url: \"https://nas.local/\", interval: 30s}\n")
+	secret := write("secret.yaml", "dashboard: {listen: \"127.0.0.1:0\"}\ntargets:\n  - {name: nas, url: \"https://user:dummy-secret@nas.local/?token=dummy-secret\", interval: 30s}\n")
 
 	tests := []struct {
 		name     string
@@ -36,10 +49,11 @@ func TestRun(t *testing.T) {
 		want     string
 		notWant  string
 	}{
-		{"サンプル設定で起動", []string{"-config", sampleConfig}, 0, `name="nas" url=https://nas.local:5001/ interval=1m0s`, ""},
+		{"サンプル設定で起動", []string{"-config", startable}, 0, `name="nas" url=https://nas.local:5001/ interval=1m0s`, ""},
 		{"サンプル設定を検証", []string{"-check", "-config", sampleConfig}, 0, "設定に問題はありません", "監視対象: name="},
 		{"誤った設定", []string{"-check", "-config", invalid}, 1, "設定に 2 件の誤りがあります", ""},
 		{"パスワードとクエリをログに出さない", []string{"-config", secret}, 0, "nas.local", "dummy-secret"},
+		{"ダッシュボードのポートが使用中", []string{"-config", inUse}, 1, "ダッシュボードを開始できません", "監視を開始します"},
 		{"余分な引数", []string{"config.yaml"}, 2, "-config で指定", ""},
 	}
 	// 取り消し済みの ctx を渡し、設定の URL へ接続せずに終了させる。
@@ -94,7 +108,7 @@ func TestRunMonitorsUntilCanceled(t *testing.T) {
 	defer tlsSrv.Close()
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	// once は間隔が長いので、起動直後に確認しなければログに現れない。
-	body := "tls_warn_days: 100000\ntargets:\n" +
+	body := "tls_warn_days: 100000\ndashboard: {listen: \"127.0.0.1:0\"}\ntargets:\n" +
 		"  - {name: tls, url: \"" + tlsSrv.URL + "/?token=dummy-secret\", interval: 1h}\n" +
 		"  - {name: once, url: \"" + srv.URL + "\", interval: 1h}\n" +
 		"  - {name: web, url: \"" + srv.URL + "/?token=dummy-secret\", interval: 500ms}\n"
@@ -121,6 +135,24 @@ func TestRunMonitorsUntilCanceled(t *testing.T) {
 	waitFor(`name="once" unknown → up status=200`)
 	waitFor(`name="web" unknown → up status=200`)
 	waitFor(`証明書の状態変化: name="tls" unknown → warning days_left=`)
+
+	_, rest, _ := strings.Cut(out.String(), "ダッシュボード: ")
+	dashboardURL, _, _ := strings.Cut(rest, "\n")
+	resp, err := http.Get(dashboardURL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page, err := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"<h2>once</h2>", "<h2>tls</h2>", "HTTP 200", "しきい値の 100000 日"} {
+		if !strings.Contains(string(page), want) {
+			t.Errorf("ダッシュボードに %q がありません:\n%s", want, page)
+		}
+	}
+
 	failing.Store(true)
 	waitFor(`name="web" up → down status=500`)
 	failing.Store(false)

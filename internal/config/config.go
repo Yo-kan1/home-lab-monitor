@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"slices"
@@ -18,10 +19,20 @@ import (
 // defaultTLSWarnDays は tls_warn_days を省略したときの値。
 const defaultTLSWarnDays = 14
 
+// defaultDashboardListen は dashboard.listen を省略したときの値。
+// ダッシュボードには認証がないため、明示されないかぎり外部へ公開しない。
+const defaultDashboardListen = "127.0.0.1:8080"
+
 // Config は検証済みの設定。
 type Config struct {
 	Targets     []Target
 	TLSWarnDays int // 証明書の残り日数がこれを下回ったら警告する
+	Dashboard   Dashboard
+}
+
+// Dashboard はダッシュボードの設定。
+type Dashboard struct {
+	Listen string // 待ち受ける「アドレス:ポート」
 }
 
 // Target は監視対象 1 件。
@@ -113,11 +124,14 @@ func (p *parser) addf(format string, args ...any) {
 }
 
 func (p *parser) config(root *yaml.Node) *Config {
-	fields, ok := p.mapping("設定全体", root, "targets", "tls_warn_days")
+	fields, ok := p.mapping("設定全体", root, "targets", "tls_warn_days", "dashboard")
 	if !ok {
 		return nil
 	}
-	cfg := &Config{TLSWarnDays: p.tlsWarnDays(fields["tls_warn_days"])}
+	cfg := &Config{
+		TLSWarnDays: p.tlsWarnDays(fields["tls_warn_days"]),
+		Dashboard:   p.dashboard(fields["dashboard"]),
+	}
 	list := fields["targets"]
 	if isNull(list) {
 		p.addf("targets: 必須です")
@@ -150,6 +164,28 @@ func (p *parser) tlsWarnDays(n *yaml.Node) int {
 		p.addf("tls_warn_days: 0 以上の整数（日数）で書いてください（%d 行目、例: 14）", n.Line)
 	}
 	return days
+}
+
+// dashboard も、項目そのものがないときだけ既定値を使う。
+func (p *parser) dashboard(n *yaml.Node) Dashboard {
+	d := Dashboard{Listen: defaultDashboardListen}
+	if n == nil {
+		return d
+	}
+	fields, ok := p.mapping("dashboard", n, "listen")
+	if !ok || fields["listen"] == nil {
+		return d
+	}
+	listen := fields["listen"]
+	d.Listen = strings.TrimSpace(listen.Value) // リストなどの Value は空なので、下でエラーになる。
+	_, port, err := net.SplitHostPort(d.Listen)
+	if err == nil {
+		_, err = strconv.ParseUint(port, 10, 16)
+	}
+	if err != nil {
+		p.addf("dashboard: listen: 「アドレス:ポート」の形で書いてください（%d 行目、例: %s）", listen.Line, defaultDashboardListen)
+	}
+	return d
 }
 
 // target は num 番目（1 始まり）の監視対象を読む。
