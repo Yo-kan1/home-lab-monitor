@@ -18,6 +18,7 @@ import (
 	"github.com/Yo-kan1/home-lab-monitor/internal/config"
 	"github.com/Yo-kan1/home-lab-monitor/internal/dashboard"
 	"github.com/Yo-kan1/home-lab-monitor/internal/monitor"
+	"github.com/Yo-kan1/home-lab-monitor/internal/notify"
 )
 
 func main() {
@@ -62,18 +63,28 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 		logger.Printf("監視対象: name=%q url=%s interval=%s", t.Name, t.RedactedURL(), t.Interval)
 	}
 
-	m := monitor.New(cfg.Targets, monitor.Options{
-		TLSWarnDays:  cfg.TLSWarnDays,
-		OnChange:     func(c monitor.Change) { logChange(logger, c) },
-		OnCertChange: func(c monitor.CertChange) { logCertChange(logger, c) },
-	})
-
 	// 使用中のポートなどにすぐ気づけるよう、監視を始める前に待ち受けを確かめる。
 	ln, err := net.Listen("tcp", cfg.Dashboard.Listen)
 	if err != nil {
 		logger.Printf("ダッシュボードを開始できません（dashboard.listen を確認してください）: %v", err)
 		return 1
 	}
+
+	notifier := notify.New(cfg.Webhook, logger)
+	if notifier != nil {
+		logger.Print("Webhook 通知: 有効")
+	} else {
+		logger.Print("Webhook 通知: 無効（webhook.url が設定されていません）")
+	}
+	m := monitor.New(cfg.Targets, monitor.Options{
+		TLSWarnDays: cfg.TLSWarnDays,
+		OnChange: func(c monitor.Change) {
+			logChange(logger, c)
+			notifier.StatusChange(c)
+		},
+		OnCertChange:  func(c monitor.CertChange) { logCertChange(logger, c) },
+		OnCertChecked: notifier.CertChecked,
+	})
 	stopDashboard := serveDashboard(ln, dashboard.Handler(dashboard.Options{
 		Snapshots:   m.Snapshots,
 		TLSWarnDays: cfg.TLSWarnDays,
@@ -84,6 +95,7 @@ func run(ctx context.Context, args []string, stderr io.Writer) int {
 
 	logger.Print("監視を開始します（Ctrl-C で終了）")
 	m.Run(ctx)
+	notifier.Close()
 	logger.Print("監視を終了しました")
 	return 0
 }

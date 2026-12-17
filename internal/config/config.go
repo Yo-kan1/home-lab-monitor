@@ -23,16 +23,26 @@ const defaultTLSWarnDays = 14
 // ダッシュボードには認証がないため、明示されないかぎり外部へ公開しない。
 const defaultDashboardListen = "127.0.0.1:8080"
 
+// defaultWebhookTimeout は webhook.timeout を省略したときの値。
+const defaultWebhookTimeout = 5 * time.Second
+
 // Config は検証済みの設定。
 type Config struct {
 	Targets     []Target
 	TLSWarnDays int // 証明書の残り日数がこれを下回ったら警告する
 	Dashboard   Dashboard
+	Webhook     Webhook
 }
 
 // Dashboard はダッシュボードの設定。
 type Dashboard struct {
 	Listen string // 待ち受ける「アドレス:ポート」
+}
+
+// Webhook は通知の送信先の設定。URL は秘密を含みうるため、どの部分もログに出さないこと。
+type Webhook struct {
+	URL     *url.URL      // nil なら通知しない
+	Timeout time.Duration // 送信 1 回にかける時間の上限
 }
 
 // Target は監視対象 1 件。
@@ -124,13 +134,14 @@ func (p *parser) addf(format string, args ...any) {
 }
 
 func (p *parser) config(root *yaml.Node) *Config {
-	fields, ok := p.mapping("設定全体", root, "targets", "tls_warn_days", "dashboard")
+	fields, ok := p.mapping("設定全体", root, "targets", "tls_warn_days", "dashboard", "webhook")
 	if !ok {
 		return nil
 	}
 	cfg := &Config{
 		TLSWarnDays: p.tlsWarnDays(fields["tls_warn_days"]),
 		Dashboard:   p.dashboard(fields["dashboard"]),
+		Webhook:     p.webhook(fields["webhook"]),
 	}
 	list := fields["targets"]
 	if isNull(list) {
@@ -188,6 +199,37 @@ func (p *parser) dashboard(n *yaml.Node) Dashboard {
 	return d
 }
 
+// webhook は、url がないか空なら通知なしとする。エラーに url の値は載せない。
+func (p *parser) webhook(n *yaml.Node) Webhook {
+	w := Webhook{Timeout: defaultWebhookTimeout}
+	if n == nil {
+		return w
+	}
+	fields, ok := p.mapping("webhook", n, "url", "timeout")
+	if !ok {
+		return w
+	}
+	if u := fields["url"]; u != nil {
+		if s := strings.TrimSpace(u.Value); u.Kind != yaml.ScalarNode {
+			p.addf("webhook: url: リストなどではなく 1 つの値で書いてください（%d 行目）", u.Line)
+		} else if s != "" && !isNull(u) {
+			parsed, err := parseURL(s)
+			if err != nil {
+				p.addf("webhook: url: %v（%d 行目）", err, u.Line)
+			}
+			w.URL = parsed
+		}
+	}
+	if t := fields["timeout"]; t != nil {
+		d, err := time.ParseDuration(t.Value) // リストなどの Value は空なので、ここでエラーになる。
+		if err != nil || d <= 0 {
+			p.addf("webhook: timeout: 0 より大きい時間を、単位を付けて書いてください（%d 行目、例: 5s）", t.Line)
+		}
+		w.Timeout = d
+	}
+	return w
+}
+
 // target は num 番目（1 始まり）の監視対象を読む。
 // firstByName は、名前からそれが最初に現れた番号を引く表。
 func (p *parser) target(num int, n *yaml.Node, firstByName map[string]int) Target {
@@ -235,6 +277,8 @@ func (p *parser) target(num int, n *yaml.Node, firstByName map[string]int) Targe
 }
 
 // mapping はマッピングの各項目を取り出し、未知の項目と二重定義を報告する。
+// 「url:https://...」のような空白忘れでは URL が項目名になる。そのため webhook の未知の項目名と、
+// ほかの場所でも「:」を含む項目名は、エラーに載せない。
 func (p *parser) mapping(label string, n *yaml.Node, known ...string) (map[string]*yaml.Node, bool) {
 	n = resolve(n)
 	if n.Kind != yaml.MappingNode {
@@ -245,6 +289,8 @@ func (p *parser) mapping(label string, n *yaml.Node, known ...string) (map[strin
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		key := n.Content[i]
 		switch {
+		case !slices.Contains(known, key.Value) && (label == "webhook" || strings.Contains(key.Value, ":")):
+			p.addf("%s: 不明な項目があります（%d 行目、使える項目: %s）", label, key.Line, strings.Join(known, ", "))
 		case !slices.Contains(known, key.Value):
 			p.addf("%s: %q は不明な項目です（%d 行目、使える項目: %s）", label, key.Value, key.Line, strings.Join(known, ", "))
 		case fields[key.Value] != nil:
@@ -275,7 +321,7 @@ func (p *parser) required(label, key string, fields map[string]*yaml.Node) (stri
 	return s, true
 }
 
-// parseURL のエラーには、認証情報が含まれうる URL 全体を載せない。
+// parseURL のエラーには、秘密が含まれうる URL のどの部分も載せない。
 func parseURL(s string) (*url.URL, error) {
 	u, err := url.Parse(s)
 	if err != nil {
@@ -289,7 +335,7 @@ func parseURL(s string) (*url.URL, error) {
 	}
 	if port := u.Port(); port != "" {
 		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
-			return nil, fmt.Errorf("ポート番号 %s は 1〜65535 の範囲にしてください", port)
+			return nil, errors.New("ポート番号は 1〜65535 の範囲にしてください")
 		}
 	}
 	return u, nil

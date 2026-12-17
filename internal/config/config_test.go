@@ -84,6 +84,36 @@ func TestParseDashboardListen(t *testing.T) {
 	}
 }
 
+func TestParseWebhook(t *testing.T) {
+	const targets = "targets:\n  - {name: nas, url: \"https://nas.local/\", interval: 30s}\n"
+	tests := []struct {
+		name, yaml  string
+		wantURL     string // 空なら通知なし
+		wantTimeout time.Duration
+	}{
+		{"webhook を省略すると無効", "", "", 5 * time.Second},
+		{"url が空なら無効", "webhook: {url: \"\"}\n", "", 5 * time.Second},
+		{"url の値なしも無効", "webhook:\n  url:\n", "", 5 * time.Second},
+		{"url だけ", "webhook: {url: \"https://hooks.example.com/x\"}\n", "https://hooks.example.com/x", 5 * time.Second},
+		{"timeout も指定", "webhook: {url: \"https://hooks.example.com/x\", timeout: 2s}\n", "https://hooks.example.com/x", 2 * time.Second},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg, err := Parse(strings.NewReader(tt.yaml + targets))
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got string
+			if cfg.Webhook.URL != nil {
+				got = cfg.Webhook.URL.String()
+			}
+			if got != tt.wantURL || cfg.Webhook.Timeout != tt.wantTimeout {
+				t.Errorf("Webhook = %q, %s, want %q, %s", got, cfg.Webhook.Timeout, tt.wantURL, tt.wantTimeout)
+			}
+		})
+	}
+}
+
 func TestParseInvalid(t *testing.T) {
 	// target は、指定した 3 行だけを持つ対象 1 件の設定を作る。
 	target := func(name, url, interval string) string {
@@ -98,6 +128,7 @@ func TestParseInvalid(t *testing.T) {
 		badScheme   = label + "url: http:// または https:// で始まる URL にしてください"
 		badWarnDays = "tls_warn_days: 0 以上の整数（日数）で書いてください（1 行目、例: 14）"
 		badListen   = "dashboard: listen: 「アドレス:ポート」の形で書いてください（1 行目、例: 127.0.0.1:8080）"
+		badTimeout  = "webhook: timeout: 0 より大きい時間を、単位を付けて書いてください（1 行目、例: 5s）"
 		badURL      = label + "url: URL として解釈できません（例: https://nas.local:5001/）"
 	)
 
@@ -120,7 +151,7 @@ func TestParseInvalid(t *testing.T) {
 		{"url のスキームなし", target(okName, "url: nas.local", okInterval), []string{badScheme}},
 		{"url が http 以外", target(okName, "url: ftp://nas.local/", okInterval), []string{badScheme}},
 		{"url のホストなし", target(okName, "url: https:///health", okInterval), []string{label + "url: ホスト名がありません（例: https://nas.local:5001/）"}},
-		{"url のポート範囲外", target(okName, "url: https://nas.local:70000/", okInterval), []string{label + "url: ポート番号 70000 は 1〜65535 の範囲にしてください"}},
+		{"url のポート範囲外", target(okName, "url: https://nas.local:70000/", okInterval), []string{label + "url: ポート番号は 1〜65535 の範囲にしてください"}},
 		{"壊れた url の認証情報を出さない", target(okName, "url: https://user:dummy@nas.local:abc/", okInterval), []string{badURL}},
 		{"url がリスト", target(okName, "url: [https://nas.local/]", okInterval), []string{label + "url: リストなどではなく 1 つの値で書いてください"}},
 
@@ -142,6 +173,37 @@ func TestParseInvalid(t *testing.T) {
 		{"listen がリスト", "dashboard: {listen: [\"127.0.0.1:8080\"]}\n" + target(okName, okURL, okInterval), []string{badListen}},
 		{"dashboard の値なし", "dashboard:\n" + target(okName, okURL, okInterval), []string{
 			"dashboard: 「項目: 値」の形で書いてください（使える項目: listen）",
+		}},
+
+		{"webhook.url のスキームなし", "webhook: {url: hooks.example.com/dummy}\n" + target(okName, okURL, okInterval), []string{
+			"webhook: url: http:// または https:// で始まる URL にしてください（1 行目）",
+		}},
+		{"壊れた webhook.url の値を出さない", "webhook: {url: \"https://hooks.example.com:abc/dummy\"}\n" + target(okName, okURL, okInterval), []string{
+			"webhook: url: URL として解釈できません（例: https://nas.local:5001/）（1 行目）",
+		}},
+		{"webhook.url がリスト", "webhook: {url: [\"https://hooks.example.com/\"]}\n" + target(okName, okURL, okInterval), []string{
+			"webhook: url: リストなどではなく 1 つの値で書いてください（1 行目）",
+		}},
+		{"webhook.timeout の単位なし", "webhook: {timeout: 5}\n" + target(okName, okURL, okInterval), []string{badTimeout}},
+		{"webhook.timeout がゼロ", "webhook: {timeout: 0s}\n" + target(okName, okURL, okInterval), []string{badTimeout}},
+		{"webhook に URL を直接書いた", "webhook: https://hooks.example.com/dummy\n" + target(okName, okURL, okInterval), []string{
+			"webhook: 「項目: 値」の形で書いてください（使える項目: url, timeout）",
+		}},
+		{"webhook.url のポート範囲外", "webhook: {url: \"https://SECRET.example:70000/tok\"}\n" + target(okName, okURL, okInterval), []string{
+			"webhook: url: ポート番号は 1〜65535 の範囲にしてください（1 行目）",
+		}},
+		{"webhook の url: の後の空白忘れ", "webhook: {url:https://SECRET.example/tok, timeout: 5s}\n" + target(okName, okURL, okInterval), []string{
+			"webhook: 不明な項目があります（1 行目、使える項目: url, timeout）",
+		}},
+		{"webhook の項目名に URL を書いた", "webhook:\n  https://SECRET.example/tok: x\n" + target(okName, okURL, okInterval), []string{
+			"webhook: 不明な項目があります（2 行目、使える項目: url, timeout）",
+		}},
+		{"webhook の字下げ忘れで URL が最上位の項目名になった", "webhook: {}\nhttps://SECRET.example/tok: x\n" + target(okName, okURL, okInterval), []string{
+			"設定全体: 不明な項目があります（2 行目、使える項目: targets, tls_warn_days, dashboard, webhook）",
+		}},
+		{"対象の url: の後の空白忘れ", "targets:\n  - {name: nas, url:https://user:dummy@SECRET.example/, interval: 30s}\n", []string{
+			label + "不明な項目があります（2 行目、使える項目: name, url, interval）",
+			label + "url: 必須です",
 		}},
 
 		{"項目名の打ち間違い", target(okName, okURL, "intervall: 30s"), []string{
@@ -178,6 +240,9 @@ targets:
 			var ve *ValidationError
 			if !errors.As(err, &ve) {
 				t.Fatalf("err = %v, want *ValidationError", err)
+			}
+			if strings.Contains(err.Error(), "SECRET.example") {
+				t.Errorf("エラー文に URL が含まれています: %v", err)
 			}
 			if !slices.Equal(ve.Problems, tt.want) {
 				t.Errorf("問題一覧が違います\n got: %s\nwant: %s",
