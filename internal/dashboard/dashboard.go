@@ -8,7 +8,6 @@ import (
 	"html/template"
 	"log"
 	"net/http"
-	"net/url"
 	"slices"
 	"time"
 
@@ -141,7 +140,7 @@ func newCard(s monitor.Snapshot, warnDays int) card {
 	c := card{
 		Name: s.Target.Name,
 		// 認証なしで見られるページなので、トークンを含みうるパス以降と認証情報は出さない。
-		Origin: (&url.URL{Scheme: s.Target.URL.Scheme, Host: s.Target.URL.Host}).String(),
+		Origin: s.Target.RedactedURL(),
 		Status: statusBadge(s.Status),
 	}
 	for _, r := range s.History[max(0, len(s.History)-stripLimit):] {
