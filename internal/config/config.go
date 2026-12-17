@@ -277,6 +277,8 @@ func (p *parser) target(num int, n *yaml.Node, firstByName map[string]int) Targe
 }
 
 // mapping はマッピングの各項目を取り出し、未知の項目と二重定義を報告する。
+// 「url:https://...」のような空白忘れでは URL が項目名になる。そのため webhook の未知の項目名と、
+// ほかの場所でも「:」を含む項目名は、エラーに載せない。
 func (p *parser) mapping(label string, n *yaml.Node, known ...string) (map[string]*yaml.Node, bool) {
 	n = resolve(n)
 	if n.Kind != yaml.MappingNode {
@@ -287,6 +289,8 @@ func (p *parser) mapping(label string, n *yaml.Node, known ...string) (map[strin
 	for i := 0; i+1 < len(n.Content); i += 2 {
 		key := n.Content[i]
 		switch {
+		case !slices.Contains(known, key.Value) && (label == "webhook" || strings.Contains(key.Value, ":")):
+			p.addf("%s: 不明な項目があります（%d 行目、使える項目: %s）", label, key.Line, strings.Join(known, ", "))
 		case !slices.Contains(known, key.Value):
 			p.addf("%s: %q は不明な項目です（%d 行目、使える項目: %s）", label, key.Value, key.Line, strings.Join(known, ", "))
 		case fields[key.Value] != nil:
@@ -317,7 +321,7 @@ func (p *parser) required(label, key string, fields map[string]*yaml.Node) (stri
 	return s, true
 }
 
-// parseURL のエラーには、認証情報が含まれうる URL 全体を載せない。
+// parseURL のエラーには、秘密が含まれうる URL のどの部分も載せない。
 func parseURL(s string) (*url.URL, error) {
 	u, err := url.Parse(s)
 	if err != nil {
@@ -331,7 +335,7 @@ func parseURL(s string) (*url.URL, error) {
 	}
 	if port := u.Port(); port != "" {
 		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
-			return nil, fmt.Errorf("ポート番号 %s は 1〜65535 の範囲にしてください", port)
+			return nil, errors.New("ポート番号は 1〜65535 の範囲にしてください")
 		}
 	}
 	return u, nil

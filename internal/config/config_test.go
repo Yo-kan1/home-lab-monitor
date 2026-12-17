@@ -151,7 +151,7 @@ func TestParseInvalid(t *testing.T) {
 		{"url のスキームなし", target(okName, "url: nas.local", okInterval), []string{badScheme}},
 		{"url が http 以外", target(okName, "url: ftp://nas.local/", okInterval), []string{badScheme}},
 		{"url のホストなし", target(okName, "url: https:///health", okInterval), []string{label + "url: ホスト名がありません（例: https://nas.local:5001/）"}},
-		{"url のポート範囲外", target(okName, "url: https://nas.local:70000/", okInterval), []string{label + "url: ポート番号 70000 は 1〜65535 の範囲にしてください"}},
+		{"url のポート範囲外", target(okName, "url: https://nas.local:70000/", okInterval), []string{label + "url: ポート番号は 1〜65535 の範囲にしてください"}},
 		{"壊れた url の認証情報を出さない", target(okName, "url: https://user:dummy@nas.local:abc/", okInterval), []string{badURL}},
 		{"url がリスト", target(okName, "url: [https://nas.local/]", okInterval), []string{label + "url: リストなどではなく 1 つの値で書いてください"}},
 
@@ -189,6 +189,22 @@ func TestParseInvalid(t *testing.T) {
 		{"webhook に URL を直接書いた", "webhook: https://hooks.example.com/dummy\n" + target(okName, okURL, okInterval), []string{
 			"webhook: 「項目: 値」の形で書いてください（使える項目: url, timeout）",
 		}},
+		{"webhook.url のポート範囲外", "webhook: {url: \"https://SECRET.example:70000/tok\"}\n" + target(okName, okURL, okInterval), []string{
+			"webhook: url: ポート番号は 1〜65535 の範囲にしてください（1 行目）",
+		}},
+		{"webhook の url: の後の空白忘れ", "webhook: {url:https://SECRET.example/tok, timeout: 5s}\n" + target(okName, okURL, okInterval), []string{
+			"webhook: 不明な項目があります（1 行目、使える項目: url, timeout）",
+		}},
+		{"webhook の項目名に URL を書いた", "webhook:\n  https://SECRET.example/tok: x\n" + target(okName, okURL, okInterval), []string{
+			"webhook: 不明な項目があります（2 行目、使える項目: url, timeout）",
+		}},
+		{"webhook の字下げ忘れで URL が最上位の項目名になった", "webhook: {}\nhttps://SECRET.example/tok: x\n" + target(okName, okURL, okInterval), []string{
+			"設定全体: 不明な項目があります（2 行目、使える項目: targets, tls_warn_days, dashboard, webhook）",
+		}},
+		{"対象の url: の後の空白忘れ", "targets:\n  - {name: nas, url:https://user:dummy@SECRET.example/, interval: 30s}\n", []string{
+			label + "不明な項目があります（2 行目、使える項目: name, url, interval）",
+			label + "url: 必須です",
+		}},
 
 		{"項目名の打ち間違い", target(okName, okURL, "intervall: 30s"), []string{
 			label + `"intervall" は不明な項目です（4 行目、使える項目: name, url, interval）`,
@@ -224,6 +240,9 @@ targets:
 			var ve *ValidationError
 			if !errors.As(err, &ve) {
 				t.Fatalf("err = %v, want *ValidationError", err)
+			}
+			if strings.Contains(err.Error(), "SECRET.example") {
+				t.Errorf("エラー文に URL が含まれています: %v", err)
 			}
 			if !slices.Equal(ve.Problems, tt.want) {
 				t.Errorf("問題一覧が違います\n got: %s\nwant: %s",
