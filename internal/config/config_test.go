@@ -276,12 +276,17 @@ func TestLoadMissingFile(t *testing.T) {
 
 func TestRedactedURL(t *testing.T) {
 	tests := []struct{ name, url, want string }{
-		{"秘密なし", "https://nas.local:5001/health", "https://nas.local:5001/health"},
-		{"パスワード", "https://user:dummy@nas.local/", "https://xxxxx@nas.local/"},
-		{"ユーザー名だけのトークン", "https://dummy@nas.local/", "https://xxxxx@nas.local/"},
-		{"クエリ", "https://nas.local/health?token=dummy&v=1", "https://nas.local/health?xxxxx"},
-		{"名前のないクエリ", "https://nas.local/?dummy", "https://nas.local/?xxxxx"},
-		{"フラグメント", "https://nas.local/#dum%2Fmy", "https://nas.local/#xxxxx"},
+		{"ホスト名だけ", "https://nas.local", "https://nas.local"},
+		{"ポート", "http://nas.local:5001/", "http://nas.local:5001"},
+		{"IPv6", "http://[::1]:8080/health", "http://[::1]:8080"},
+		{"パス", "https://nas.local/hooks/dummy", "https://nas.local"},
+		{"エスケープを含むパス", "https://nas.local/dum%2Fmy", "https://nas.local"},
+		{"パスワード", "https://user:dummy@nas.local/", "https://nas.local"},
+		{"ユーザー名だけのトークン", "https://dummy@nas.local/", "https://nas.local"},
+		{"クエリ", "https://nas.local/?token=dummy&v=1", "https://nas.local"},
+		{"名前のないクエリ", "https://nas.local?dummy", "https://nas.local"},
+		{"フラグメント", "https://nas.local/#dum%2Fmy", "https://nas.local"},
+		{"すべて", "https://user:dummy@nas.local:5001/dummy?token=dummy#dummy", "https://nas.local:5001"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

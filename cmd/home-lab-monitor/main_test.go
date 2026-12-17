@@ -40,7 +40,7 @@ func TestRun(t *testing.T) {
 	}
 	defer used.Close()
 	inUse := write("in-use.yaml", "dashboard: {listen: \""+used.Addr().String()+"\"}\ntargets:\n  - {name: nas, url: \"https://nas.local/\", interval: 30s}\n")
-	secret := write("secret.yaml", "dashboard: {listen: \"127.0.0.1:0\"}\ntargets:\n  - {name: nas, url: \"https://user:dummy-secret@nas.local/?token=dummy-secret\", interval: 30s}\n")
+	secret := write("secret.yaml", "dashboard: {listen: \"127.0.0.1:0\"}\ntargets:\n  - {name: nas, url: \"https://dummy-user:dummy-secret@nas.local:5001/dummy-secret?token=dummy-secret#dummy-secret\", interval: 30s}\n")
 
 	tests := []struct {
 		name     string
@@ -49,10 +49,10 @@ func TestRun(t *testing.T) {
 		want     string
 		notWant  string
 	}{
-		{"サンプル設定で起動", []string{"-config", startable}, 0, `name="nas" url=https://nas.local:5001/ interval=1m0s`, ""},
+		{"サンプル設定で起動", []string{"-config", startable}, 0, `name="nas" url=https://nas.local:5001 interval=1m0s`, ""},
 		{"サンプル設定を検証", []string{"-check", "-config", sampleConfig}, 0, "設定に問題はありません", "監視対象: name="},
 		{"誤った設定", []string{"-check", "-config", invalid}, 1, "設定に 2 件の誤りがあります", ""},
-		{"パスワードとクエリをログに出さない", []string{"-config", secret}, 0, "nas.local", "dummy-secret"},
+		{"URL のパス・クエリ・認証情報をログに出さない", []string{"-config", secret}, 0, `name="nas" url=https://nas.local:5001 interval=30s`, "dummy-"},
 		{"ダッシュボードのポートが使用中", []string{"-config", inUse}, 1, "ダッシュボードを開始できません", "監視を開始します"},
 		{"余分な引数", []string{"config.yaml"}, 2, "-config で指定", ""},
 	}
@@ -109,9 +109,9 @@ func TestRunMonitorsUntilCanceled(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.yaml")
 	// once は間隔が長いので、起動直後に確認しなければログに現れない。
 	body := "tls_warn_days: 100000\ndashboard: {listen: \"127.0.0.1:0\"}\ntargets:\n" +
-		"  - {name: tls, url: \"" + tlsSrv.URL + "/?token=dummy-secret\", interval: 1h}\n" +
+		"  - {name: tls, url: \"" + tlsSrv.URL + "/dummy-secret?token=dummy-secret\", interval: 1h}\n" +
 		"  - {name: once, url: \"" + srv.URL + "\", interval: 1h}\n" +
-		"  - {name: web, url: \"" + srv.URL + "/?token=dummy-secret\", interval: 500ms}\n"
+		"  - {name: web, url: \"" + srv.URL + "/dummy-secret?token=dummy-secret\", interval: 500ms}\n"
 	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
