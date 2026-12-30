@@ -2,9 +2,37 @@
 
 自宅サーバー（Raspberry Pi / NAS / Cloudflare Tunnel 経由のサービス）の死活と証明書期限を見張る、小さな監視ツール。
 
-## 技術構成（予定）
-- Go（単一バイナリ、設定は YAML）
-- 監視対象は設定ファイルで指定（実ホスト名やトークンはリポジトリにコミットしない。サンプル設定のみ置く）
+## 現状
+
+実装済み（コード・テストあり）:
+
+- HTTP の死活確認（対象ごとに独立、状態変化のみログ）
+- HTTPS 証明書の期限確認（期限切れ・自己署名でも期限を判定）
+- ステータスダッシュボード（`internal/dashboard`、HTML は実行ファイルに埋め込み）
+- Webhook 通知（状態変化時のみ、`internal/notify`）
+
+前提と未実装:
+
+- **実在の監視対象は未投入。** リポジトリにあるのは架空のホスト名のサンプル設定（`config.example.yaml`）だけで、実際のホスト名・Webhook URL は含まない。実機を長期間監視した記録はこのリポジトリにはない。
+- **公開・デプロイはしていない。** 公開 URL やデプロイ済み環境はなく、手元でビルドして動かす前提。
+- **未実装:** 認証・HTTPS 配信、履歴の永続化（メモリのみ。再起動で消える）、`GET` 以外の確認、Slack / Discord への直接送信。いずれも実装の予定を約束するものではない。
+- LICENSE ファイルは置いていない（付与するかは未決定）。
+
+## 構成
+
+```text
+cmd/home-lab-monitor/     エントリポイント（フラグ解釈・起動・終了処理）
+internal/config/          YAML 設定の読み込みと検証
+internal/monitor/         HTTP 死活確認（probe.go, monitor.go）と証明書確認（cert.go）
+internal/dashboard/       ダッシュボード（index.html.tmpl を embed）
+internal/notify/          Webhook 通知
+config.example.yaml       サンプル設定（架空のホスト名）
+docs/craft-notes.md       PR ごとの工夫点と 30 秒説明
+.github/workflows/ci.yml  CI
+```
+
+- 言語は Go（単一バイナリ）、設定は YAML。外部依存は `gopkg.in/yaml.v3` のみ（`go.mod`）。
+- 技術選定の理由と採用しなかった案は、まだ文書に記録していない（`docs/craft-notes.md` は各機能の設計判断のみ）。
 
 ## 開発の進め方
 - タスク: GitHub Issues（1 Issue = 1 PR）
@@ -185,9 +213,15 @@ Webhook で通知できませんでした（監視は続けます）: name="nas"
 ## 開発
 
 ```sh
-go vet ./...
-go test ./...
-go build ./...
+go vet ./...    # 静的検査（lint はこれのみ。golangci-lint などは未導入）
+go test ./...   # テスト
+go build ./...  # ビルド確認
 ```
 
-CI（GitHub Actions）でも同じ 3 つを実行する。
+CI（GitHub Actions、`.github/workflows/ci.yml`）は main への push と pull request で同じ 3 つを実行する。テストは `cmd/` と `internal/` の `*_test.go` にあり、テスト用の HTTP サーバーで遅い対象・途中終了・送信失敗などを再現している。カバレッジの数値は計測していない。
+
+### 証跡の辿り方
+
+- 各機能の設計判断と 30 秒説明: [docs/craft-notes.md](docs/craft-notes.md)（PR #6・#7・#8・#9・#11・#12・#14。PR #10 の節はない）
+- 実行結果: GitHub の Actions 画面（CI の成否）と各 Pull Request。経緯は Issue / PR を参照。
+- 動作例（ログ・通知 JSON）: 本 README の各節。これは仕様の例であり、実環境での実行記録ではない。
