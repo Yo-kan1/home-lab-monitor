@@ -9,7 +9,7 @@ import (
 	"github.com/Yo-kan1/home-lab-monitor/internal/monitor"
 )
 
-// 全体の状態は、重い順（DOWN、証明書の警告、確認中、OK）に 1 つだけ選ぶ。
+// 全体の状態は、重い順（DOWN、証明書の警告、確認中、OK）に選ぶ。DOWN と証明書の警告が重なるときは両方を併記する。
 func TestSummarize(t *testing.T) {
 	tests := []struct {
 		name                     string
