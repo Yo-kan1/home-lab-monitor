@@ -134,6 +134,19 @@ func TestHistoryShowsLatest(t *testing.T) {
 	}
 }
 
+// 履歴の並びは ○ / × と色だけでなく、読み上げ用に時刻と OK / DOWN の文字も持つ。
+func TestHistoryHasAccessibleLabels(t *testing.T) {
+	s := newSnapshot(t, "nas", "http://nas.local/", monitor.StatusDown)
+	s.History = []monitor.Result{
+		{CheckedAt: base, Status: monitor.StatusUp, StatusCode: 200},
+		{CheckedAt: base.Add(time.Minute), Status: monitor.StatusDown, Error: "接続エラー"},
+	}
+	wantContains(t, render(t, s),
+		`aria-label="12/17 09:00:00 OK"`,
+		`aria-label="12/17 09:01:00 DOWN"`,
+		">○</li>", ">×</li>")
+}
+
 func TestBeforeFirstCheck(t *testing.T) {
 	wantContains(t, render(t, newSnapshot(t, "nas", "http://nas.local/", monitor.StatusUnknown)),
 		"確認中 1 件", "まだ確認が終わっていません")
