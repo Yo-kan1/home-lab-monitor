@@ -222,6 +222,6 @@ CI（GitHub Actions、`.github/workflows/ci.yml`）は main への push と pull
 
 ### 証跡の辿り方
 
-- 各機能の設計判断と 30 秒説明: [docs/craft-notes.md](docs/craft-notes.md)（PR #6・#7・#8・#9・#11・#12・#14 と、Issue #15 の節。PR #10 の節はない。Issue #15 は PR #16）
+- 各機能の設計判断と 30 秒説明: [docs/craft-notes.md](docs/craft-notes.md)。節は「日付 / PR または Issue の番号」の見出しで、新しい節は文書の末尾に追加される。節の一覧は文書側の見出しを正とする（`grep -n '^## 20' docs/craft-notes.md`。冒頭の「このメモの位置づけ」は日付で始まらないため除外される）。PR #10 の節はない。Issue #15 の節は PR #16 に対応する。
 - 実行結果: GitHub の Actions 画面（CI の成否）と各 Pull Request。経緯は Issue / PR を参照。
 - 動作例（ログ・通知 JSON）: 本 README の各節。これは仕様の例であり、実環境での実行記録ではない。
