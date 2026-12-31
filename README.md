@@ -28,11 +28,13 @@ internal/dashboard/       ダッシュボード（index.html.tmpl を embed）
 internal/notify/          Webhook 通知
 config.example.yaml       サンプル設定（架空のホスト名）
 docs/craft-notes.md       PR ごとの工夫点と 30 秒説明
+docs/tech-selection.md    技術選定の比較（後付けの整理）
 .github/workflows/ci.yml  CI
 ```
 
 - 言語は Go（単一バイナリ）、設定は YAML。外部依存は `gopkg.in/yaml.v3` のみ（`go.mod`）。
-- 技術選定の理由と採用しなかった案は、まだ文書に記録していない（`docs/craft-notes.md` は各機能の設計判断のみ）。
+- ダッシュボードは標準ライブラリ（`net/http`・`html/template`・`embed`）でサーバー描画し、履歴はメモリのみ、通知は JSON の Webhook、CI は GitHub Actions（`go vet` / `go test` / `go build`）。
+- 技術ごとの比較と採用しなかった案は [docs/tech-selection.md](docs/tech-selection.md) にある。これは後付けで整理した比較で、実際に選んだ理由は同文書の本人の言葉欄（作者が記入する。現在は未記入）に分けてある。
 
 ## 開発の進め方
 - タスク: GitHub Issues（1 Issue = 1 PR）
