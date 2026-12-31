@@ -92,7 +92,7 @@ h3 { color: var(--muted); font-size: 13px; font-weight: normal; }
     <h3>直近 {{len .Strip}} 件（右が最新、○ OK / × DOWN）</h3>
     <ol class="strip">
       {{- range .Strip}}
-      <li class="{{.Status.Class}}" title="{{.At}} {{.Status.Label}} {{.Latency}} {{.Detail}}">{{.Mark}}</li>
+      <li class="{{.Status.Class}}" aria-label="{{.At}} {{.Status.Label}}" title="{{.At}} {{.Status.Label}} {{.Latency}} {{.Detail}}">{{.Mark}}</li>
       {{- end}}
     </ol>
   </section>
