@@ -20,12 +20,12 @@
 | --- | --- | --- |
 | 言語 | Go 1.23.4 | `go.mod` |
 | 外部依存 | `gopkg.in/yaml.v3` v3.0.1 のみ | `go.mod` |
-| HTTP 確認・ダッシュボード配信 | 標準ライブラリ `net/http` | `internal/` の import |
-| 証明書確認 | 標準ライブラリ `crypto/tls`・`crypto/x509` | `internal/` の import |
-| ダッシュボード描画 | `html/template` と `embed`（HTML は実行ファイルに埋め込み） | README「ダッシュボード」 |
-| 通知本文 | `encoding/json` で JSON を `POST` | README「Webhook 通知」 |
-| 並行処理 | 対象ごとの goroutine | README「監視の挙動」 |
-| 履歴 | メモリのみ、対象ごとに直近 100 件 | README「監視の挙動」 |
+| HTTP 確認・ダッシュボード配信 | 標準ライブラリ `net/http` | `internal/monitor/probe.go`・`internal/dashboard/dashboard.go` の import |
+| 証明書確認 | 標準ライブラリ `crypto/tls`・`crypto/x509` | `internal/monitor/cert.go` の import |
+| ダッシュボード描画 | `html/template` と `embed`（HTML は実行ファイルに埋め込み） | `internal/dashboard/dashboard.go`（`html/template` の import と `//go:embed`） |
+| 通知本文 | `encoding/json` で JSON を `POST` | `internal/notify/notify.go`（`encoding/json` の import） |
+| 並行処理 | 対象ごとの goroutine | `internal/monitor/monitor.go`（`go func()`） |
+| 履歴 | メモリのみ、対象ごとに直近 100 件 | `internal/monitor/monitor.go`（`HistoryLimit = 100`、リングバッファ） |
 | 設定 | YAML。`config.example.yaml` は架空ホスト名のサンプルのみ（実ホスト名・実 Webhook URL は未投入、公開・デプロイなし） | `config.example.yaml`、README「現状」 |
 | ダッシュボードの待ち受け | 既定 `127.0.0.1:8080`、認証なし | `config.example.yaml`、README |
 | CI | GitHub Actions（`actions/checkout@v4`、`actions/setup-go@v5`、`go vet` / `go test` / `go build`） | `.github/workflows/ci.yml` |
@@ -44,7 +44,7 @@
 | Node.js / TypeScript | HTTP 処理に慣れた人が多い。非同期処理を書きやすい | Node の実行環境と `node_modules` が要る。TypeScript はビルド工程も加わる |
 | Rust | 単一バイナリにでき、実行時の性能とメモリ面で有利 | 習得とビルド時間の負担が大きめ。小さなツールには過剰になりうる |
 
-位置づけ: Raspberry Pi / NAS 上で動かす小さなツールとして、配布の手間が少ない構成。ただし実機での動作は未確認（実機を長期間監視した記録はない）。
+位置づけ: 単一バイナリで、手元のマシンでビルドしてそのまま動かせる構成（実行するマシンの想定は未記載）。ただし実機での動作は未確認（実機を長期間監視した記録はない）。
 
 ### b. 設定形式
 
@@ -71,7 +71,7 @@
 
 | 選択肢 | メリット | デメリット |
 | --- | --- | --- |
-| **汎用 Webhook へ JSON を `POST`（採用）** | 実装が小さい。受け側を選ばない | Slack / Discord の Incoming Webhook は本文の形式が決まっており、直接は使えない。間に変換が要る（README のとおり） |
+| **汎用 Webhook へ JSON を `POST`（採用）** | 実装が小さい。本文の形式を自分で決められ、任意の JSON を受け取れる相手なら使える | Slack / Discord の Incoming Webhook は本文の形式が決まっており、直接は使えない。間に変換が要る（README のとおり） |
 | Slack / Discord へ直接送信 | 設定してすぐ通知が届く | サービスごとに本文を作り分ける実装が要る（現状は未実装） |
 | メール | 受け手の環境を選ばない | SMTP サーバーの設定と認証情報の管理が要る |
 
@@ -102,7 +102,7 @@
 現在の構成が、どう噛み合っているかの整理であり、当時の判断の記録ではない。
 
 - **依存を絞る方向で揃っている。** 標準ライブラリで HTTP・TLS・テンプレート・JSON を賄い、外部依存は YAML パーサー 1 つ。これと単一バイナリの配布が合わさり、手元でビルドして動かす前提（公開・デプロイなし）と釣り合う。
-- **状態を持たない方向で揃っている。** メモリのみの履歴、JavaScript なしの画面、JSON を送るだけの通知は、いずれも保存や運用の部品を増やさない。
+- **状態を永続化しない（保存先を持たない）方向で揃っている。** メモリのみの履歴、JavaScript なしの画面、JSON を送るだけの通知は、いずれも保存や運用の部品を増やさない。
 - **受け入れているトレードオフ:**
   - 再起動で履歴が消える。
   - 認証・HTTPS がないため、信頼できるネットワーク内で使う前提（既定は `127.0.0.1`）。
