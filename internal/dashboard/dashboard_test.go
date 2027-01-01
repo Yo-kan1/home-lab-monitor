@@ -159,16 +159,16 @@ func TestHistoryShowsLatest(t *testing.T) {
 	}
 }
 
-// 履歴の並びは ○ / × と色だけでなく、読み上げ用に時刻と OK / DOWN の文字も持つ。
+// 履歴の並びは ○ / × と色だけでなく、読み上げ用に時刻・OK / DOWN の文字・応答時間・詳細も持つ（title と同じ内容）。
 func TestHistoryHasAccessibleLabels(t *testing.T) {
 	s := newSnapshot(t, "nas", "http://nas.local/", monitor.StatusDown)
 	s.History = []monitor.Result{
-		{CheckedAt: base, Status: monitor.StatusUp, StatusCode: 200},
-		{CheckedAt: base.Add(time.Minute), Status: monitor.StatusDown, Error: "接続エラー"},
+		{CheckedAt: base, Status: monitor.StatusUp, StatusCode: 200, Latency: 120 * time.Millisecond},
+		{CheckedAt: base.Add(time.Minute), Status: monitor.StatusDown, Error: "接続エラー", Latency: 3500 * time.Millisecond},
 	}
 	wantContains(t, render(t, s),
-		`aria-label="12/17 09:00:00 OK"`,
-		`aria-label="12/17 09:01:00 DOWN"`,
+		`aria-label="12/17 09:00:00 OK 120 ms HTTP 200"`,
+		`aria-label="12/17 09:01:00 DOWN 3500 ms 接続エラー"`,
 		">○</li>", ">×</li>")
 }
 
