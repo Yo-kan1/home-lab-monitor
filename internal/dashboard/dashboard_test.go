@@ -189,6 +189,28 @@ func TestEscapesAndHidesSecrets(t *testing.T) {
 	wantContains(t, body, "https://nas.local<")
 }
 
+// 対象ごとのカードは設定ファイルの順に並ぶ。ステータスが重さ順にも軽さ順にもならない入力（重さは DOWN > 確認中 > OK）で、描画の順序が入力順のままかを確かめる。
+// 名前はアルファベット順（名前順）とも逆順とも違う並びにしてあるが、この入力で検出できるのは「入力順から変わる並べ替え」だけ。
+func TestCardOrder(t *testing.T) {
+	body := render(t,
+		newSnapshot(t, "zeta", "http://zeta.local/", monitor.StatusUp),
+		newSnapshot(t, "alpha", "http://alpha.local/", monitor.StatusDown),
+		newSnapshot(t, "mid", "http://mid.local/", monitor.StatusUnknown),
+	)
+	prev := -1
+	for _, name := range []string{"zeta", "alpha", "mid"} {
+		heading := "<h2>" + name + "</h2>"
+		i := strings.Index(body, heading)
+		if i < 0 {
+			t.Fatalf("HTML に %q がありません", heading)
+		}
+		if i <= prev {
+			t.Errorf("カードの順序が入力順と一致しません: %q の位置 = %d, 直前のカードより後ろである必要があります (%d)", name, i, prev)
+		}
+		prev = i
+	}
+}
+
 func TestRoutes(t *testing.T) {
 	if got := request(t, http.MethodGet, "/other").Code; got != http.StatusNotFound {
 		t.Errorf("GET /other = %d, want 404", got)
