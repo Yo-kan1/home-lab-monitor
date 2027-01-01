@@ -79,6 +79,31 @@ func TestPage(t *testing.T) {
 	)
 }
 
+// lang は読み上げの言語を決め、title は総合状態をタブ名や履歴で先に見せる。どちらも壊れると気づきにくいので固定する。
+func TestLangAndTitle(t *testing.T) {
+	up := newSnapshot(t, "nas", "http://nas.local/", monitor.StatusUp)
+	down := newSnapshot(t, "pi", "http://pi.local/", monitor.StatusDown)
+	unknown := newSnapshot(t, "pi", "http://pi.local/", monitor.StatusUnknown)
+	tests := []struct {
+		name  string
+		snaps []monitor.Snapshot
+		title string
+	}{
+		{"すべて OK", []monitor.Snapshot{up}, "すべて OK"},
+		{"DOWN", []monitor.Snapshot{up, down}, "DOWN 1 件"},
+		{"確認中", []monitor.Snapshot{unknown}, "確認中 1 件"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			body := render(t, tt.snaps...)
+			wantContains(t, body,
+				`<html lang="ja">`,
+				"<title>"+tt.title+" - home-lab-monitor</title>",
+			)
+		})
+	}
+}
+
 func TestCert(t *testing.T) {
 	notAfter := base.Add(60 * 24 * time.Hour)
 	tests := []struct {
@@ -87,7 +112,7 @@ func TestCert(t *testing.T) {
 		want          []string
 		wantDaysShown bool
 	}{
-		{"確認前", monitor.CertResult{Status: monitor.CertUnknown},
+		{"確認中", monitor.CertResult{Status: monitor.CertUnknown},
 			[]string{`<span class="badge unknown">確認中</span>`}, false},
 		{"正常", monitor.CertResult{Status: monitor.CertOK, NotAfter: notAfter, DaysLeft: 60},
 			[]string{"すべて OK", "残り 60 日"}, true},
