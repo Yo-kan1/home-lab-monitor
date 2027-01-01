@@ -55,6 +55,8 @@ func TestRun(t *testing.T) {
 		{"URL のパス・クエリ・認証情報をログに出さない", []string{"-config", secret}, 0, `name="nas" url=https://nas.local:5001 interval=30s`, "dummy-"},
 		{"ダッシュボードのポートが使用中", []string{"-config", inUse}, 1, "ダッシュボードを開始できません", "監視を開始します"},
 		{"余分な引数", []string{"config.yaml"}, 2, "-config で指定", ""},
+		{"-h でフラグ説明を表示", []string{"-h"}, 0, "-config", ""},
+		{"未定義のフラグ", []string{"-nope"}, 2, "flag provided but not defined: -nope", ""},
 	}
 	// 取り消し済みの ctx を渡し、設定の URL へ接続せずに終了させる。
 	ctx, cancel := context.WithCancel(context.Background())
