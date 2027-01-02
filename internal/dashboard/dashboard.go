@@ -107,10 +107,12 @@ func newPage(snaps []monitor.Snapshot, warnDays int, now time.Time) page {
 	for _, s := range snaps {
 		c := newCard(s, warnDays)
 		p.Cards = append(p.Cards, c)
-		switch s.Status {
-		case monitor.StatusDown:
+		// 死活も証明書も確認前の対象は 1 件として数える（二重に数えない）。
+		switch {
+		case s.Status == monitor.StatusDown:
 			down++
-		case monitor.StatusUnknown:
+		case s.Status == monitor.StatusUnknown,
+			s.Cert != nil && s.Cert.Status == monitor.CertUnknown:
 			unknown++
 		}
 		if c.Cert != nil && (c.Cert.Status.Class == "warning" || c.Cert.Status.Class == "critical") {
