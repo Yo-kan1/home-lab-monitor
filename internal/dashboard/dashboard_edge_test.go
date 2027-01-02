@@ -32,6 +32,32 @@ func TestSummarize(t *testing.T) {
 	}
 }
 
+// 死活が up でも証明書が未確認なら「すべて OK」にしない。両方未確認の対象は 1 件と数える。DOWN・証明書の警告は従来どおり優先する。
+func TestNewPageCertUnknown(t *testing.T) {
+	mk := func(name string, st monitor.Status, cs monitor.CertStatus) monitor.Snapshot {
+		s := newSnapshot(t, name, "https://"+name+".local/", st)
+		s.Cert = &monitor.CertResult{Status: cs}
+		return s
+	}
+	tests := []struct {
+		name  string
+		snaps []monitor.Snapshot
+		want  string
+	}{
+		{"up かつ証明書未確認", []monitor.Snapshot{mk("a", monitor.StatusUp, monitor.CertUnknown)}, "確認中 1 件"},
+		{"両方未確認は二重に数えない", []monitor.Snapshot{mk("a", monitor.StatusUnknown, monitor.CertUnknown)}, "確認中 1 件"},
+		{"DOWN が優先", []monitor.Snapshot{mk("a", monitor.StatusDown, monitor.CertUnknown), mk("b", monitor.StatusUp, monitor.CertUnknown)}, "DOWN 1 件"},
+		{"証明書の警告が優先", []monitor.Snapshot{mk("a", monitor.StatusUp, monitor.CertWarning), mk("b", monitor.StatusUp, monitor.CertUnknown)}, "証明書の警告 1 件"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := newPage(tt.snaps, 14, base).Summary.Label; got != tt.want {
+				t.Errorf("Summary = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
 // 対象が 0 件でも、全体の状態は「すべて OK」でページは崩れない。
 func TestNoTargets(t *testing.T) {
 	wantContains(t, render(t), "すべて OK")
