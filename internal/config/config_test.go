@@ -169,6 +169,7 @@ func TestParseInvalid(t *testing.T) {
 
 		{"listen のアドレスなし", "dashboard: {listen: 8080}\n" + target(okName, okURL, okInterval), []string{badListen}},
 		{"listen のポート範囲外", "dashboard: {listen: \"127.0.0.1:70000\"}\n" + target(okName, okURL, okInterval), []string{badListen}},
+		{"listen のポート 0", "dashboard: {listen: \"127.0.0.1:0\"}\n" + target(okName, okURL, okInterval), []string{badListen}},
 		{"listen の値なし", "dashboard: {listen: }\n" + target(okName, okURL, okInterval), []string{badListen}},
 		{"listen がリスト", "dashboard: {listen: [\"127.0.0.1:8080\"]}\n" + target(okName, okURL, okInterval), []string{badListen}},
 		{"dashboard の値なし", "dashboard:\n" + target(okName, okURL, okInterval), []string{

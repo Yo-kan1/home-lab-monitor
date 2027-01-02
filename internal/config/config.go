@@ -181,7 +181,12 @@ func (p *parser) dashboard(n *yaml.Node) Dashboard {
 	d.Listen = strings.TrimSpace(listen.Value) // リストなどの Value は空なので、下でエラーになる。
 	_, port, err := net.SplitHostPort(d.Listen)
 	if err == nil {
-		_, err = strconv.ParseUint(port, 10, 16)
+		var portNum uint64
+		portNum, err = strconv.ParseUint(port, 10, 16)
+		if err == nil && portNum == 0 {
+			// 内部用のエラー文言。利用者には表示されず、下の固定メッセージに置き換わる。
+			err = errors.New("ポート 0 は使えない") // 空きポートが選ばれ、利用者が URL を知れなくなるため。
+		}
 	}
 	if err != nil {
 		p.addf("dashboard: listen: 「アドレス:ポート」の形で書いてください（%d 行目、例: %s）", listen.Line, defaultDashboardListen)
